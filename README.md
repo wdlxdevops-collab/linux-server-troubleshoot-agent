@@ -219,6 +219,20 @@ tail -f watchdog.log
 | `WATCHDOG_COOLDOWN_MIN` | `30` |
 
 ---
+## Use as an MCP server
+
+This repo exposes one MCP tool: `troubleshoot(symptom)`. It runs the read-only agent
+against the local `lab-server` container and returns a root-cause report.
+
+Requirements: Docker, the lab running (`./lab/setup_lab.sh`), and your own Claude API key in `.env`.
+
+Register in Claude Code:
+```bash
+claude mcp add lab-troubleshooter -- /path/to/repo/.venv/bin/python /path/to/repo/mcp_server.py
+```
+
+Security: the tool is read-only (deny-by-default guardrail in safety.py). It runs on your
+machine only. Do not expose it over a network without authentication.
 
 ## Security model
 

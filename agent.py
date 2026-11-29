@@ -1,7 +1,11 @@
 """Linux troubleshooting agent (first version: one agent, one tool, strong guardrails).
 
-Usage:
+Usage (CLI):
     python agent.py "apache2 is down on lab-server and does not come back."
+
+Usage (from other Python code, e.g. an MCP server):
+    result = await investigate("apache2 is down", progress=sys.stderr)
+    print(result.report)
 """
 
 from __future__ import annotations
@@ -13,7 +17,7 @@ import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 from claude_agent_sdk import (
     AssistantMessage,
@@ -28,13 +32,32 @@ from claude_agent_sdk import (
     query,
 )
 
+from pydantic import BaseModel
+
 from safety import check_command
 
 BASE_DIR = Path(__file__).resolve().parent
 AUDIT_LOG = BASE_DIR / "audit.jsonl"
 REPORTS_DIR = BASE_DIR / "reports"
 
-MODEL = os.getenv("AGENT_MODEL", "claude-sonnet-5-5")
+
+def load_env_file(path: Path) -> None:
+    """Load KEY=VALUE lines from .env into this process only. Existing environment variables win."""
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+# Read .env before the settings below, so `python agent.py` works without `source .env`
+# and the API key never has to be exported in your shell (or in Claude Code's shell).
+load_env_file(BASE_DIR / ".env")
+
+MODEL = os.getenv("AGENT_MODEL", "claude-haiku-5-5")
 MAX_TURNS = int(os.getenv("AGENT_MAX_TURNS", "25"))
 MAX_BUDGET_USD = float(os.getenv("AGENT_MAX_BUDGET_USD", "0.50"))
 
@@ -167,67 +190,111 @@ def _short(text: str, limit: int = 400) -> str:
     return text if len(text) <= limit else text[:limit] + " ...[truncated]"
 
 
-async def run(symptom: str) -> int:
+class InvestigationResult(BaseModel):
+    """Everything a caller needs after one investigation."""
+    success: bool
+    subtype: str                      # "success", "error_max_turns", "error_max_budget_usd", ...
+    report: str                       # the FINAL REPORT, or an explanation when there is none
+    turns: int = 0
+    cost_usd: float | None = None
+    report_path: str | None = None    # relative to the project folder
+    session_id: str | None = None
+
+
+def _emit(progress: TextIO | None, text: str) -> None:
+    """Write a progress line. progress=None means silent."""
+    if progress is not None:
+        print(text, file=progress, flush=True)
+
+
+async def investigate(symptom: str, progress: TextIO | None = sys.stderr) -> InvestigationResult:
+    """Run one read-only investigation and RETURN the result.
+
+    progress: where live progress lines go. Default is stderr, which is safe for an stdio MCP
+    server (stdout is reserved for the MCP protocol). Pass sys.stdout for the CLI, or None for silence.
+    """
+    if not os.getenv("ANTHROPIC_API_KEY"):
+        raise RuntimeError(f"ANTHROPIC_API_KEY is not set. Add it to {BASE_DIR / '.env'}")
+
     memory_file = BASE_DIR / "CLAUDE.md"
     memory_info = f"CLAUDE.md loaded ({len(memory_file.read_text(encoding='utf-8').splitlines())} lines)" \
         if memory_file.exists() else "no CLAUDE.md found"
-    print(f"Model: {MODEL} | max turns: {MAX_TURNS} | budget: ${MAX_BUDGET_USD:.2f} | memory: {memory_info}\n")
+    _emit(progress, f"Model: {MODEL} | max turns: {MAX_TURNS} | budget: ${MAX_BUDGET_USD:.2f} | memory: {memory_info}\n")
     audit({"event": "run_start", "symptom": symptom, "model": MODEL, "memory": memory_info})
 
-    exit_code = 1
+    result = InvestigationResult(success=False, subtype="no_result", report="The agent returned no result.")
+
     async for message in query(prompt=f"Investigate this problem: {symptom}", options=build_options()):
         if isinstance(message, SystemMessage) and message.subtype == "init":
             names = {s if isinstance(s, str) else str(s.get("name", "")) for s in message.data.get("skills", [])}
             loaded = sorted(names & set(SKILLS))
             missing = sorted(set(SKILLS) - set(loaded))
-            print(f"Skills loaded: {loaded or 'none'}" + (f" | MISSING: {missing}" if missing else ""))
+            _emit(progress, f"Skills loaded: {loaded or 'none'}" + (f" | MISSING: {missing}" if missing else ""))
             audit({"event": "skills_loaded", "loaded": loaded, "missing": missing})
         elif isinstance(message, AssistantMessage):
             for block in message.content:
                 if isinstance(block, ToolUseBlock):
                     if block.name == "Skill":
-                        print(f"\n[skill] {block.input}")
+                        _emit(progress, f"\n[skill] {block.input}")
                     else:
-                        print(f"\n$ {block.input.get('command', block.input)}")
+                        _emit(progress, f"\n$ {block.input.get('command', block.input)}")
                 elif isinstance(block, TextBlock) and block.text.strip():
-                    # Progress notes only; the full final report is printed once at the end.
-                    print(f"\n[agent] {_short(block.text, 300)}")
+                    _emit(progress, f"\n[agent] {_short(block.text, 300)}")
         elif isinstance(message, UserMessage) and isinstance(message.content, list):
             for block in message.content:
                 if isinstance(block, ToolResultBlock):
                     content = block.content if isinstance(block.content, str) else json.dumps(block.content)
                     label = "BLOCKED/ERROR" if block.is_error else "output"
-                    print(f"  ({label}) {_short(content or '')}")
+                    _emit(progress, f"  ({label}) {_short(content or '')}")
+                    audit({"event": "tool_result", "tool_use_id": block.tool_use_id, "is_error": bool(block.is_error)})
         elif isinstance(message, ResultMessage):
-            cost = f"${message.total_cost_usd:.4f}" if message.total_cost_usd is not None else "n/a"
             report_path: Path | None = None
-
-            print("\n" + "=" * 70)
             if message.subtype == "success" and message.result:
-                print("FINAL REPORT\n" + "=" * 70)
-                print(message.result.strip())
-                report_path = save_report(message.result, symptom, MODEL, message.num_turns, message.total_cost_usd)
+                report = message.result.strip()
+                report_path = save_report(report, symptom, MODEL, message.num_turns, message.total_cost_usd)
             else:
-                print(f"No report: the run ended with '{message.subtype}'.")
-                if message.subtype == "error_max_turns":
-                    print("Increase AGENT_MAX_TURNS and run again.")
-                elif message.subtype == "error_max_budget_usd":
-                    print("Increase AGENT_MAX_BUDGET_USD and run again.")
+                hints = {
+                    "error_max_turns": " Increase AGENT_MAX_TURNS and run again.",
+                    "error_max_budget_usd": " Increase AGENT_MAX_BUDGET_USD and run again.",
+                }
+                report = f"No report: the run ended with '{message.subtype}'.{hints.get(message.subtype, '')}"
 
-            print("=" * 70)
-            print(f"Result: {message.subtype} | turns: {message.num_turns} | est. cost: {cost}")
-            if report_path:
-                print(f"Report saved to: {report_path.relative_to(BASE_DIR)}")
+            result = InvestigationResult(
+                success=message.subtype == "success" and bool(message.result),
+                subtype=message.subtype,
+                report=report,
+                turns=message.num_turns,
+                cost_usd=message.total_cost_usd,
+                report_path=str(report_path.relative_to(BASE_DIR)) if report_path else None,
+                session_id=message.session_id,
+            )
             audit({
                 "event": "run_end",
-                "subtype": message.subtype,
-                "turns": message.num_turns,
-                "cost_usd": message.total_cost_usd,
-                "report": str(report_path.relative_to(BASE_DIR)) if report_path else None,
+                "subtype": result.subtype,
+                "turns": result.turns,
+                "cost_usd": result.cost_usd,
+                "report": result.report_path,
+                "session_id": result.session_id,
             })
-            exit_code = 0 if message.subtype == "success" else 1
 
-    return exit_code
+    return result
+
+
+async def run(symptom: str) -> int:
+    """CLI wrapper: progress and the report go to the terminal (stdout)."""
+    result = await investigate(symptom, progress=sys.stdout)
+    cost = f"${result.cost_usd:.4f}" if result.cost_usd is not None else "n/a"
+
+    print("\n" + "=" * 70)
+    print(("FINAL REPORT\n" + "=" * 70 + "\n") if result.success else "", end="")
+    print(result.report)
+    print("=" * 70)
+    print(f"Result: {result.subtype} | turns: {result.turns} | est. cost: {cost}")
+    if result.report_path:
+        print(f"Report saved to: {result.report_path}")
+    if result.session_id:
+        print(f"Session ID: {result.session_id}")
+    return 0 if result.success else 1
 
 
 def main() -> None:
@@ -235,10 +302,10 @@ def main() -> None:
     parser.add_argument("symptom", help="What is wrong, e.g. 'apache2 is down on lab-server'")
     args = parser.parse_args()
 
-    if not os.getenv("ANTHROPIC_API_KEY"):
-        sys.exit("ANTHROPIC_API_KEY is not set. Run: set -a && source .env && set +a")
-
-    sys.exit(asyncio.run(run(args.symptom)))
+    try:
+        sys.exit(asyncio.run(run(args.symptom)))
+    except RuntimeError as exc:
+        sys.exit(str(exc))
 
 
 if __name__ == "__main__":
