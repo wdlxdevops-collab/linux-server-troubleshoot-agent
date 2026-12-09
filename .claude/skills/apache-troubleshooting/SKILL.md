@@ -30,7 +30,7 @@ All commands are read-only and run against the `lab-server` container. One comma
 |---|---|---|
 | 403 | Forbidden | `docker exec lab-server ls -l /var/www/html` (file mode, e.g. `----------`); `<Directory>` `Require` rule in the site config |
 | 404 | Not found | `docker exec lab-server grep -n DocumentRoot /etc/apache2/sites-enabled/000-default.conf`, then `ls` that folder |
-| 5xx | Server error | `docker exec lab-server tail -n 50 /var/log/apache2/error.log` |
+| 5xx | Server error | `docker exec lab-server tail -n 50 /var/log/apache2/error.log`; see log-analysis |
 
 ## Step 5: Useful files
 - Main config: /etc/apache2/apache2.conf

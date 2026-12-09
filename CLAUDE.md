@@ -4,6 +4,8 @@ This file is loaded on every run, so keep it short. Detailed step-by-step checks
 - `apache-troubleshooting`: Apache down, config errors, HTTP 403/404/5xx
 - `resource-troubleshooting`: slow/overloaded server, high CPU, low memory
 - `network-troubleshooting`: curl, wget, netstat, ss; no response, timeouts, port problems
+- `performance-troubleshooting`: slow under load, MPM and MaxRequestWorkers vs memory
+- `log-analysis`: error.log and access.log, status code counts, timeline
 
 Past incidents are hints, not answers: always confirm the cause with command output before concluding.
 

@@ -28,7 +28,7 @@ curl and wget may only call http://localhost or http://127.0.0.1 inside the cont
 | `HTTP/1.1 200 OK` | Healthy |
 | `HTTP/1.1 403` / `404` / `5xx` | Server answers but the request fails; see apache-troubleshooting |
 | `Connection refused` (exit code 7) | Nothing listening on that port |
-| `Operation timed out` (exit code 28) | Listening but too slow: check CPU/memory (resource-troubleshooting) |
+| `Operation timed out` (exit code 28) | Listening but too slow: check CPU/memory (resource-troubleshooting), then worker limits (performance-troubleshooting) |
 | `Empty reply from server` (exit code 52) | Something accepted the connection but is not a web server (e.g. `nc`) |
 
 ## Step 3: Second opinion (wget)

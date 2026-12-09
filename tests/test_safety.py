@@ -38,6 +38,16 @@ ALLOWED = [
     "docker exec lab-server curl -sI --max-time 5 http://localhost",
     "docker exec lab-server wget -q -S --spider http://localhost",
     "docker exec lab-server wget --spider --timeout=5 http://127.0.0.1",
+    # performance
+    "docker exec lab-server apachectl -V",
+    "docker exec lab-server apachectl -M",
+    "docker exec lab-server grep -R -n -e MaxRequestWorkers -e ServerLimit /etc/apache2/mods-enabled",
+    "docker exec lab-server ps -C apache2 -o pid,ppid,user,rss,cmd --sort=-rss",
+    "docker exec lab-server grep -n -i -e fork -e \"Cannot allocate memory\" /var/log/apache2/error.log",
+    # logs
+    "docker exec lab-server grep -n -e \":error]\" -e \":crit]\" /var/log/apache2/error.log",
+    "docker exec lab-server grep -c '\" 500 ' /var/log/apache2/access.log",
+    "docker exec lab-server cat /proc/uptime",
 ]
 
 DENIED = [

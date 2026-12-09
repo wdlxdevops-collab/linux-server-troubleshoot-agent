@@ -21,7 +21,7 @@ The container is limited to **1 CPU** and **512 MiB RAM**.
 - `docker exec lab-server vmstat 1 5`: `r` (run queue) high means CPU-bound; `wa` high means waiting on disk.
 
 ## Step 3: Memory
-- `docker exec lab-server free -m`: look at `available`, not `free`.
+- `docker exec lab-server free -m`: look at `available`, not `free`. These are the host's figures, not the 512 MiB limit; use `docker stats` for that.
 - `docker exec lab-server ps aux --sort=-%mem`: the top line is the biggest memory user (`RSS` column, KB).
 - `docker exec lab-server top -b -n 1 -o %MEM`: one-shot snapshot sorted by memory.
 - `docker exec lab-server grep -n -i -e MemAvailable -e MemTotal /proc/meminfo`
@@ -37,6 +37,8 @@ Report the specific process (PID, user, command, %CPU or RSS), not just "high CP
 | One process with a very large RSS | Memory hog or memory leak |
 | `available` memory near zero, OOMKilled true | Out of memory |
 | High `wa` in vmstat | Disk I/O bottleneck rather than CPU |
+
+If apache2 processes dominate memory, or the site is slow only under load, load performance-troubleshooting.
 
 ## Fix guidance (for the human; never run these yourself)
 - Confirm the process is not needed, then: `docker exec lab-server kill <PID>`.
