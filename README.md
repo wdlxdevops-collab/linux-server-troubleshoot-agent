@@ -35,11 +35,11 @@ The agent **never changes the server**. It only reads, then recommends.
 - **Cost and loop limits**: per-run budget cap (`max_budget_usd`) and turn limit (`max_turns`).
 - **Audit log**: every command (allowed or blocked) is recorded in `audit.jsonl`.
 - **Saved reports**: each successful run writes a Markdown report to `reports/`.
-- **Skills (runbooks)**: Apache, resource (CPU/RAM/load) and network (curl, wget, netstat, ss) runbooks in `.claude/skills/`, loaded only when relevant.
+- **Skills (runbooks)**: Apache, resource (CPU/RAM/load), network (curl, wget, netstat, ss), Apache performance and log analysis runbooks in `.claude/skills/`, loaded only when relevant.
 - **Human-curated memory**: `CLAUDE.md` holds verified known issues and is loaded on every run; auto memory is disabled.
 - **Reproducible failure lab**: scripts build a healthy server and inject known faults.
-- **Watchdog**: a cron-friendly health check that runs the agent only when the site fails.
-- **Unit-tested guardrail**: 34 tests prove safe commands pass and dangerous ones are blocked.
+- **MCP server**: `mcp_server.py` exposes the agent as one `troubleshoot` tool.
+- **Unit-tested guardrail**: 67 tests prove safe commands pass and dangerous ones are blocked.
 
 ---
 
@@ -48,15 +48,19 @@ The agent **never changes the server**. It only reads, then recommends.
 ```
 .
 ├── agent.py            # The agent: model, tool, hooks, limits, audit log, report saving
+├── mcp_server.py       # MCP server exposing the troubleshoot tool
 ├── safety.py           # Command allow-list (the guardrail)
 ├── CLAUDE.md           # Environment facts + verified incidents, loaded into every run
 ├── .claude/skills/
 │   ├── apache-troubleshooting/SKILL.md
 │   ├── resource-troubleshooting/SKILL.md
-│   └── network-troubleshooting/SKILL.md
-├── watchdog.sh         # Health check that triggers the agent on failure
+│   ├── network-troubleshooting/SKILL.md
+│   ├── performance-troubleshooting/SKILL.md
+│   └── log-analysis/SKILL.md
+├── .github/workflows/main.yml   # Regenerates diagram.svg on push to main
 ├── requirements.txt
-├── .env.example        # Configuration template (copy to .env)
+├── diagram.svg         # Generated codebase visualization
+├── LICENSE
 ├── lab/
 │   ├── Dockerfile      # Ubuntu 22.04 + Apache "server"
 │   ├── setup_lab.sh    # Build and start a healthy lab-server
@@ -65,7 +69,7 @@ The agent **never changes the server**. It only reads, then recommends.
     └── test_safety.py  # Guardrail unit tests
 ```
 
-Generated at runtime (git-ignored): `audit.jsonl`, `reports/`, `watchdog.log`.
+Generated at runtime (git-ignored): `audit.jsonl`, `reports/`.
 
 ---
 
@@ -90,15 +94,14 @@ source .venv/bin/activate
 pip install -r requirements.txt
 
 # 3. Configuration
-cp .env.example .env
-nano .env                      # set ANTHROPIC_API_KEY
-set -a && source .env && set +a
+nano .env                      # add the line: ANTHROPIC_API_KEY=<your key>
+chmod 600 .env                 # agent.py reads .env itself; no need to source it
 
 # 4. Verify the guardrail
-pytest -q                      # expect: 34 passed
+pytest -q                      # expect: 67 passed
 
 # 5. Start a healthy lab
-chmod +x lab/*.sh watchdog.sh
+chmod +x lab/*.sh
 ./lab/setup_lab.sh             # expect: lab-server healthy (HTTP 200)
 ```
 
@@ -161,14 +164,14 @@ Set in `.env` (all optional except the API key):
 | Variable | Default | Purpose |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | (none) | Claude API key. **Required. Never commit it.** |
-| `AGENT_MODEL` | `claude-sonnet-5-5` | Model for the agent (e.g. `claude-haiku-5-5` for lower cost) |
+| `AGENT_MODEL` | `claude-haiku-5-5` | Model for the agent (e.g. `claude-sonnet-5-5` for a more capable one) |
 | `AGENT_MAX_TURNS` | `25` | Maximum agent steps per run |
 | `AGENT_MAX_BUDGET_USD` | `0.50` | Hard cost cap per run |
 
 Override for a single run:
 
 ```bash
-AGENT_MODEL=claude-haiku-5-5 python agent.py "..."
+AGENT_MODEL=claude-sonnet-5-5 python agent.py "..."
 ```
 
 ---
@@ -198,31 +201,18 @@ Skills are step-by-step runbooks in `.claude/skills/<name>/SKILL.md`. Unlike `CL
 | `apache-troubleshooting` | Apache down, config errors, HTTP 403/404/5xx |
 | `resource-troubleshooting` | Slow or overloaded server, high CPU, low memory |
 | `network-troubleshooting` | curl, wget, netstat, ss; no response, timeouts, port problems |
+| `performance-troubleshooting` | Slow under load, MPM and `MaxRequestWorkers` vs memory |
+| `log-analysis` | `error.log` and `access.log`, status code counts, timeline |
 
 At startup the agent prints `Skills loaded: [...]` and warns if any are missing.
 Only reviewed skills listed in `SKILLS` in `agent.py` can load. Never add skills that use `` !`command` `` dynamic context.
 
-## Watchdog (unattended checks)
-
-`watchdog.sh` runs a free `curl` health check. It starts the agent **only** when the site fails, at most once per incident (30-minute cooldown), and never in parallel.
-
-```bash
-./watchdog.sh                  # run once manually
-crontab -e                     # schedule every minute (as a normal user, not root):
-# * * * * * /full/path/to/watchdog.sh
-tail -f watchdog.log
-```
-
-| Variable | Default |
-|---|---|
-| `WATCHDOG_URL` | `http://localhost:8080` |
-| `WATCHDOG_COOLDOWN_MIN` | `30` |
-
 ---
+
 ## Use as an MCP server
 
 This repo exposes one MCP tool: `troubleshoot(symptom)`. It runs the read-only agent
-against the local `lab-server` container and returns a root-cause report.
+against the local `lab-server` container and returns the root-cause report as text.
 
 Requirements: Docker, the lab running (`./lab/setup_lab.sh`), and your own Claude API key in `.env`.
 
@@ -234,12 +224,14 @@ claude mcp add lab-troubleshooter -- /path/to/repo/.venv/bin/python /path/to/rep
 Security: the tool is read-only (deny-by-default guardrail in safety.py). It runs on your
 machine only. Do not expose it over a network without authentication.
 
+---
+
 ## Security model
 
 | Control | Where |
 |---|---|
 | Only `Bash` and `Skill` tools are available | `tools=["Bash", "Skill"]` in `agent.py` |
-| Only the project's 3 reviewed skills can load | `skills=SKILLS` + hook check |
+| Only the project's 5 reviewed skills can load | `skills=SKILLS` + hook check |
 | Every tool call checked before it runs, deny by default | `PreToolUse` hook → `safety.py` |
 | Only read-only commands inside `lab-server` | `safety.py` allow-list |
 | No pipes, redirects, chaining, substitution or globs | `safety.py` |
@@ -277,11 +269,11 @@ machine only. Do not expose it over a network without authentication.
 - [ ] Structured (Pydantic) report output
 - [ ] Notifications (Telegram / Slack / email)
 - [ ] Fix-with-approval mode (human approves each action)
-- [ ] More Linux scenarios: disk full, failed services, DNS, memory
+- [ ] More Linux scenarios: disk full, failed services, DNS
 
 ---
 ![Visualization of the codebase](./diagram.svg)
 
 ## License
 
-Add a license of your choice (for example, MIT).
+MIT. See [LICENSE](LICENSE).

@@ -62,7 +62,13 @@ MAX_TURNS = int(os.getenv("AGENT_MAX_TURNS", "25"))
 MAX_BUDGET_USD = float(os.getenv("AGENT_MAX_BUDGET_USD", "0.50"))
 
 # Only our own reviewed runbooks in .claude/skills/. Bundled/other skills are not allowed.
-SKILLS: list[str] = ["apache-troubleshooting", "resource-troubleshooting", "network-troubleshooting"]
+SKILLS: list[str] = [
+    "apache-troubleshooting",
+    "resource-troubleshooting",
+    "network-troubleshooting",
+    "performance-troubleshooting",
+    "log-analysis",
+]
 
 SYSTEM_PROMPT = """You are a senior Linux SRE investigating a problem on a server called `lab-server`.
 The server is a Docker container. You reach it only through these commands:
@@ -83,7 +89,8 @@ The server is a Docker container. You reach it only through these commands:
   Note: `docker logs lab-server` is normally empty here (the container's main process is not Apache).
   Apache's own logs are in /var/log/apache2/.
 
-Runbooks (skills): apache-troubleshooting, resource-troubleshooting, network-troubleshooting.
+Runbooks (skills): apache-troubleshooting, resource-troubleshooting, network-troubleshooting,
+performance-troubleshooting, log-analysis.
 Load the skill that matches the symptom FIRST and follow its steps. Load another skill if the evidence points there.
 
 Rules:
