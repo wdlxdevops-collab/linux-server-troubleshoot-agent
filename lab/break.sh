@@ -53,8 +53,14 @@ case "$SCENARIO" in
     sleep 5
     SYMPTOM="lab-server is running low on memory and the website may become unstable."
     ;;
+  container-exited)
+    reset
+    # SIGKILL: the container exits with code 137 and Apache is gone with it.
+    docker kill "$NAME" >/dev/null
+    SYMPTOM="There is no response at all from the website on lab-server."
+    ;;
   *)
-    echo "Usage: $0 {bad-config|permissions|port-conflict|wrong-root|high-cpu|high-memory}" >&2
+    echo "Usage: $0 {bad-config|permissions|port-conflict|wrong-root|high-cpu|high-memory|container-exited}" >&2
     exit 1
     ;;
 esac

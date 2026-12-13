@@ -1,6 +1,6 @@
 ---
 name: resource-troubleshooting
-description: Runbook for CPU, memory (RAM) and load problems on lab-server. Use when the server or website is slow, overloaded, hanging, running low on memory, or processes are being killed.
+description: Runbook for CPU, memory (RAM) and load problems on lab-server. Use FIRST for a generic "slow server" or "slow website": also when overloaded, hanging, low on memory, or processes are being killed.
 ---
 
 # CPU, memory and load troubleshooting runbook

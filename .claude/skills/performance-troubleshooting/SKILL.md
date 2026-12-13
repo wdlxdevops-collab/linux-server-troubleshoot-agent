@@ -1,6 +1,6 @@
 ---
 name: performance-troubleshooting
-description: Runbook for Apache capacity problems on lab-server, comparing MPM and MaxRequestWorkers with memory per worker. Use when the website is slow or fails under load, requests queue or time out, or Apache workers use too much memory.
+description: Runbook for Apache capacity problems on lab-server, comparing MPM and MaxRequestWorkers with memory per worker. Use only once CPU and memory look healthy (see resource-troubleshooting), or when the symptom names load, queued or timed-out requests, or Apache workers.
 ---
 
 # Apache performance (capacity) runbook

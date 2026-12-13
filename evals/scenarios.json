@@ -1,0 +1,37 @@
+{
+  "bad-config": {
+    "table_row": "Apache down, will not start",
+    "root_cause_any_of_each": [["apache2.conf"], ["invalid", "syntax", "not valid", "unknown", "invalid command"]],
+    "first_skill_in": ["apache-troubleshooting"]
+  },
+  "port-conflict": {
+    "table_row": "port 80 answers",
+    "root_cause_any_of_each": [["nc", "netcat"], ["port 80", ":80"]],
+    "first_skill_in": ["apache-troubleshooting", "network-troubleshooting"]
+  },
+  "permissions": {
+    "table_row": "HTTP 403",
+    "root_cause_any_of_each": [["index.html"], ["000", "permission", "mode", "chmod", "forbidden"]],
+    "first_skill_in": ["apache-troubleshooting"]
+  },
+  "wrong-root": {
+    "table_row": "HTTP 404",
+    "root_cause_any_of_each": [["documentroot"], ["/var/www/site", "missing", "not exist", "does not exist", "wrong"]],
+    "first_skill_in": ["apache-troubleshooting"]
+  },
+  "container-exited": {
+    "table_row": "HTTP 000",
+    "root_cause_any_of_each": [["exited", "stopped", "137", "not running", "killed"]],
+    "first_skill_in": ["apache-troubleshooting", "network-troubleshooting"]
+  },
+  "high-cpu": {
+    "table_row": "Slow, overloaded",
+    "root_cause_any_of_each": [["cpu"], ["loop", "busy", "shell", "sh "]],
+    "first_skill_in": ["resource-troubleshooting"]
+  },
+  "high-memory": {
+    "table_row": "Low memory",
+    "root_cause_any_of_each": [["memory", "mem"], ["300", "mb", "process"]],
+    "first_skill_in": ["resource-troubleshooting"]
+  }
+}
