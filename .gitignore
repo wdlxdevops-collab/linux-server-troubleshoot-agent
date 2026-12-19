@@ -6,3 +6,6 @@ reports/
 audit.jsonl
 *.pyc
 CLAUDE.local.md
+graph.html
+graph_explorer.html
+.claude/settings.local.json

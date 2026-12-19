@@ -80,7 +80,7 @@ The agent **never changes the server**. It only reads, then recommends.
     └── test_consistency.py  # CLAUDE.md table, break.sh scenarios, evals and skills stay in sync
 ```
 
-Generated at runtime (git-ignored): `audit.jsonl`, `reports/`. Eval results go to `evals/results.jsonl`.
+Generated at runtime (git-ignored): `audit.jsonl`, `reports/`. Eval results go to `evals/results.jsonl`. `.claude/settings.local.json` is personal and git-ignored.
 
 ---
 
@@ -294,7 +294,8 @@ What the tool does for callers: it trims and validates the symptom (not empty, n
 - Model output can vary between runs; validate with repeated runs.
 - `total_cost_usd` is a client-side estimate, not a billing statement.
 - The command timeout relies on the SDK applying the hook's rewritten command. Check the `ran` field in `audit.jsonl` on your first run.
-- `grep -R` follows symlinks, so a symlink planted under `/var/www` could point outside the allowed folders.
+- `cat`, `head`, `tail`, `ls` and `grep -r`/`-R` follow symlinks, so a symlink planted under `/var/www` could point outside the allowed folders.
+- Command output is not size-capped, so reading a very large log can use up the budget (see the roadmap: `PostToolUse` hook).
 - `docker inspect lab-server` shows the container's environment variables, so keep secrets out of them.
 - The command review only covers commands in code spans or code blocks, not commands written in plain sentences.
 - Eval scoring is keyword based and each scenario runs once, so treat a single failure as a signal to look, not proof.
