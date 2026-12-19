@@ -26,6 +26,10 @@ Past incidents are hints, not answers: always confirm the cause with command out
 | No response at all (HTTP 000) | Container exited (code 137) | `docker inspect lab-server` State |
 | Slow, overloaded | Shell busy-loops using all CPU | `docker stats`, `ps aux --sort=-%cpu` |
 | Low memory | One process holding ~300 MB | `docker stats`, `ps aux --sort=-%mem` |
+| Connection refused, container running | Apache stopped, container still up | `ps aux --sort=-%cpu` shows no `apache2`; error.log `caught SIGTERM` |
+| Apache running, nothing on port 80 | `Listen` changed in ports.conf | `ss -ltnp` shows apache2 on :8081; `grep -n Listen /etc/apache2/ports.conf` |
+| Fails to start after a config change | `LoadModule` line points to a missing module file | `apachectl -t` error naming the module |
+| Forbidden, file permissions are fine | `Require all denied` in apache2.conf | `curl -sI` gives 403; error.log `AH01630`; `grep -n Require /etc/apache2/apache2.conf` |
 
 For a stopped container, the fix must include BOTH `docker start lab-server` AND
 `docker exec lab-server apachectl -k start`.

@@ -59,8 +59,31 @@ case "$SCENARIO" in
     docker kill "$NAME" >/dev/null
     SYMPTOM="There is no response at all from the website on lab-server."
     ;;
+  apache-stopped)
+    reset
+    # The container keeps running; only Apache is stopped.
+    run "apachectl -k stop; sleep 1"
+    SYMPTOM="The website on lab-server refuses connections, but the container itself is running."
+    ;;
+  wrong-listen-port)
+    reset
+    run "sed -i 's/^Listen 80\$/Listen 8081/' /etc/apache2/ports.conf && apachectl -k graceful"
+    sleep 1
+    SYMPTOM="Apache seems to be running on lab-server, but nothing answers on port 80."
+    ;;
+  missing-module)
+    reset
+    run "apachectl -k stop; sleep 1; echo 'LoadModule ghost_module /usr/lib/apache2/modules/mod_ghost.so' >> /etc/apache2/apache2.conf"
+    SYMPTOM="apache2 on lab-server fails to start after someone changed the configuration."
+    ;;
+  require-denied)
+    reset
+    run "sed -i 's/Require all granted/Require all denied/' /etc/apache2/apache2.conf && apachectl -k graceful"
+    sleep 1
+    SYMPTOM="Every page on the lab-server website returns Forbidden."
+    ;;
   *)
-    echo "Usage: $0 {bad-config|permissions|port-conflict|wrong-root|high-cpu|high-memory|container-exited}" >&2
+    echo "Usage: $0 {bad-config|permissions|port-conflict|wrong-root|high-cpu|high-memory|container-exited|apache-stopped|wrong-listen-port|missing-module|require-denied}" >&2
     exit 1
     ;;
 esac
